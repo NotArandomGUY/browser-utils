@@ -418,17 +418,21 @@ export const isYTLoggedIn = (): boolean => {
 }
 
 export const getYTPrefCookie = (): URLSearchParams => {
-  return new URLSearchParams(document.cookie.split(';').find(entry => entry.startsWith('PREF='))?.slice(5))
+  return new URLSearchParams(document.cookie.split(';').filter(entry => entry.startsWith('PREF=')).map(entry => entry.slice(5)).join('&'))
 }
 
 export const getYTPrefCookieEntry = (key: string): string | null => {
   return getYTPrefCookie().get(key)
 }
 
+export const setYTPrefCookie = (pref: URLSearchParams): void => {
+  document.cookie = `PREF=${pref.toString()};max-age=31536000;path=/;samesite=none;secure`
+}
+
 export const setYTPrefCookieEntry = (key: string, value: string): void => {
   const pref = getYTPrefCookie()
   pref.set(key, value)
-  document.cookie = `PREF=${pref.toString()};max-age=31536000;path=/;samesite=none;secure`
+  setYTPrefCookie(pref)
 }
 
 export default class YTCoreBootstrapModule extends Feature {
@@ -676,6 +680,9 @@ export default class YTCoreBootstrapModule extends Feature {
     }).call as typeof Node.prototype.insertBefore
 
     registerOverlayPage('Device', YTDevicePage)
+
+    // Sync samesite & non samesite pref cookie
+    setYTPrefCookie(getYTPrefCookie())
 
     return true
   }
