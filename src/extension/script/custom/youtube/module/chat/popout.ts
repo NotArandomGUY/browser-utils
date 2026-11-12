@@ -1,6 +1,6 @@
 import { registerYTValueProcessor, YTValueCallbackType, YTValueProcessorContext } from '@ext/custom/youtube/api/processor'
 import { YTEndpoint, YTRenderer, YTResponse, YTValueData, YTValueType } from '@ext/custom/youtube/api/schema'
-import { YTPolymerConnectCallback } from '@ext/custom/youtube/module/core/bootstrap'
+import { YTPolymerConnectCallback, YTPolymerDisconnectCallback, YTPolymerElement } from '@ext/custom/youtube/module/core/bootstrap'
 import { executeYTCommand, registerYTSignalActionHandler } from '@ext/custom/youtube/module/core/command'
 import { getYTConfigBool, registerYTConfigMenuItemGroup, YTConfigMenuItemType } from '@ext/custom/youtube/module/core/config'
 import { registerYTInnertubeRequestProcessor } from '@ext/custom/youtube/module/core/network'
@@ -114,9 +114,7 @@ type PopoutMessageDataMap = {
 const YTLiveChatAppTagName = 'yt-live-chat-app'
 const YTLiveChatAppChannel = Symbol()
 
-interface YTLiveChatApp extends HTMLElement {
-  is: typeof YTLiveChatAppTagName
-
+interface YTLiveChatApp extends YTPolymerElement<typeof YTLiveChatAppTagName> {
   ytActionRouterBehavior?: Partial<{
     actionRouter_: Partial<{
       actionRoutingMap: Map<string, Map<HTMLElement | { hostElement: HTMLElement } | number, (...args: unknown[]) => void>>
@@ -138,9 +136,7 @@ interface YTLiveChatApp extends HTMLElement {
 
 const YTLiveChatRendererTagName = 'yt-live-chat-renderer'
 
-interface YTLiveChatRenderer extends HTMLElement {
-  is: typeof YTLiveChatRendererTagName
-
+interface YTLiveChatRenderer extends YTPolymerElement<typeof YTLiveChatRendererTagName> {
   data?: YTValueData<YTRenderer.Mapped<'liveChatRenderer'>>
   ytLiveChatReplayBehavior?: Partial<{
     currentPlayerState: object
@@ -151,6 +147,12 @@ interface YTLiveChatRenderer extends HTMLElement {
 }
 
 const YTLiveChatHeaderRendererTagName = 'yt-live-chat-header-renderer'
+
+const YTLiveChatItemListRendererTagName = 'yt-live-chat-item-list-renderer'
+
+interface YTLiveChatItemListRenderer extends YTPolymerElement<typeof YTLiveChatItemListRendererTagName> {
+  clearList?(): void
+}
 
 const documentHidden = getPropertyDescriptor(document, 'hidden')?.get?.bind(document)
 
@@ -738,6 +740,9 @@ class ChatShellMessageChannel extends MessageChannel<PopoutMessageDataMap, Popou
       getPrototypeOf(behavior)['onYtAction_'] = onYtAction
       behavior['onYtActionBoundListener_'] = onYtAction.bind(behavior)
     })
+    YTPolymerDisconnectCallback.registerCallback(element => {
+      if (element.is === YTLiveChatItemListRendererTagName) (element as YTLiveChatItemListRenderer).clearList?.()
+    })
 
     registerYTValueProcessor(YTResponse.mapped.liveChatGetLiveChat, updateGetLiveChatResponse)
     registerYTValueProcessor(YTResponse.mapped.liveChatGetLiveChatReplay, updateGetLiveChatResponse)
@@ -749,13 +754,13 @@ class ChatShellMessageChannel extends MessageChannel<PopoutMessageDataMap, Popou
       if (continuation == null) return
 
       await getLiveChatMutex.lock()
-      waitMs(LIVE_CHAT_FETCH_INTERVAL).then(() => getLiveChatMutex.unlock())
+      void waitMs(LIVE_CHAT_FETCH_INTERVAL).then(() => getLiveChatMutex.unlock())
     })
     registerYTInnertubeRequestProcessor('live_chat/get_live_chat_replay', async ({ continuation }) => {
       if (continuation == null) return
 
       await getLiveChatReplayMutex.lock()
-      waitMs(LIVE_CHAT_FETCH_INTERVAL).then(() => getLiveChatReplayMutex.unlock())
+      void waitMs(LIVE_CHAT_FETCH_INTERVAL).then(() => getLiveChatReplayMutex.unlock())
     })
 
     // Only load unicode emoji once
