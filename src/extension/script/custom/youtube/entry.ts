@@ -5,6 +5,7 @@ import YTCoreCommandModule from '@ext/custom/youtube/module/core/command'
 import YTCoreConfigModule from '@ext/custom/youtube/module/core/config'
 import YTCoreLoggingModule from '@ext/custom/youtube/module/core/logging'
 import YTCoreNetworkModule from '@ext/custom/youtube/module/core/network'
+import YTCorePolymerModule from '@ext/custom/youtube/module/core/polymer'
 import YTCoreSandboxModule from '@ext/custom/youtube/module/core/sandbox'
 import YTFeedFilterModule from '@ext/custom/youtube/module/feed/filter'
 import YTFeedGuideModule from '@ext/custom/youtube/module/feed/guide'
@@ -39,6 +40,7 @@ const MISCS_GROUP_ID = `${GROUP_ID_PREFIX}-miscs`
 registerFeatureGroup(CORE_GROUP_ID, group => {
   registerFeature(group, YTCoreSandboxModule)
   registerFeature(group, YTCoreBootstrapModule)
+  registerFeature(group, YTCorePolymerModule)
   registerFeature(group, YTCoreLoggingModule)
   registerFeature(group, YTCoreNetworkModule)
   registerFeature(group, YTCoreCommandModule)

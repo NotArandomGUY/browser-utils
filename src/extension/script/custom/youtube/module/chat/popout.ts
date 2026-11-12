@@ -1,9 +1,9 @@
 import { registerYTValueProcessor, YTValueCallbackType, YTValueProcessorContext } from '@ext/custom/youtube/api/processor'
 import { YTEndpoint, YTRenderer, YTResponse, YTValueData, YTValueType } from '@ext/custom/youtube/api/schema'
-import { YTPolymerConnectCallback, YTPolymerDisconnectCallback, YTPolymerElement } from '@ext/custom/youtube/module/core/bootstrap'
 import { executeYTCommand, registerYTSignalActionHandler } from '@ext/custom/youtube/module/core/command'
 import { getYTConfigBool, registerYTConfigMenuItemGroup, YTConfigMenuItemType } from '@ext/custom/youtube/module/core/config'
 import { registerYTInnertubeRequestProcessor } from '@ext/custom/youtube/module/core/network'
+import { YTPolymerConnectCallback, YTPolymerDisconnectCallback, YTPolymerElement, ytpolymerMoveBefore } from '@ext/custom/youtube/module/core/polymer'
 import { getYTPMainPlayer, YTPVideoPlayer } from '@ext/custom/youtube/module/player/bootstrap'
 import ContinuationToken, { LiveChatContinuationToken } from '@ext/custom/youtube/proto/continuation-token'
 import { decodeEntityKey, encodeEntityKey } from '@ext/custom/youtube/proto/entity-key'
@@ -859,7 +859,7 @@ class ChatShellMessageChannel extends MessageChannel<PopoutMessageDataMap, Popou
     foreground_.splice(dstIdx, 0, channel)
 
     const nextNode = foreground_[dstIdx + 1]?.app ?? null
-    document.body.insertBefore(app, nextNode)
+    ytpolymerMoveBefore(document.body, app, nextNode)
   }
 
   protected onBroadcast(message: ChannelMessageData<PopoutMessageDataMap, PopoutMessageType>): void {

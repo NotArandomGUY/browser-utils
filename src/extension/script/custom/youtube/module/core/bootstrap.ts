@@ -1,11 +1,12 @@
 import { registerOverlayPage } from '@ext/common/preload/overlay'
 import { processYTEndpoint, processYTResponse } from '@ext/custom/youtube/api/processor'
 import { YTResponse, YTValueData, YTValueType } from '@ext/custom/youtube/api/schema'
+import { YTPolymerConnectCallback } from '@ext/custom/youtube/module/core/polymer'
 import YTDevicePage from '@ext/custom/youtube/pages/device'
 import { assign, defineProperties, defineProperty, fromEntries } from '@ext/global/object'
 import Callback from '@ext/lib/callback'
 import { Feature } from '@ext/lib/feature'
-import Hook, { CallContext, HookResult } from '@ext/lib/intercept/hook'
+import Hook, { HookResult } from '@ext/lib/intercept/hook'
 import Logger from '@ext/lib/logger'
 
 const logger = new Logger('YTCORE-BOOTSTRAP')
@@ -192,23 +193,9 @@ export interface YTSearchboxSettings {
   HIDE_REMOVE_LINK: false
 }
 
-export interface YTPolymerController<Tag extends string = string> {
-  is: Tag
-  hostElement: YTPolymerElement<Tag>
-}
-
-export interface YTPolymerElement<Tag extends string = string> extends HTMLElement {
-  is: Tag
-  polymerController?: YTPolymerController<Tag>
-
-  [PolymerElementMovingSymbol]?: boolean
-}
-
 const AppTagNameRegexp = /^yt.*-app$/i
 const KevlarSingletonRegexp = /[a-zA-Z_$][\w$]*\|\|\([a-zA-Z_$][\w$]*=new\s+[a-zA-Z_$][\w$]*\);return [a-zA-Z_$][\w$]*/s
 const KevlarClassDeferCount = 8
-
-const PolymerElementMovingSymbol = Symbol()
 
 export const YTConfigInitCallback = new Callback<[ytcfg: YTConfig]>()
 export const YTKevlarPropertyDefineCallback = new Callback<YTKevlarProperty>()
@@ -216,14 +203,8 @@ export const YTKevlarMethodDefineCallback = new Callback<YTKevlarProperty<Functi
 export const YTKevlarClassDefineCallback = new Callback<YTKevlarProperty<Function>>()
 export const YTKevlarAddProviderCallback = new Callback<[provider: YTKevlarProvider]>()
 export const YTPlayerCreateCallback = new Callback<[container: HTMLElement, config?: YTPlayerConfig, webPlayerContextConfig?: YTPlayerWebPlayerContextConfig]>()
-export const YTPolymerCreateCallback = new Callback<[controller: YTPolymerController]>()
-export const YTPolymerConnectCallback = new Callback<[element: YTPolymerElement]>()
-export const YTPolymerDisconnectCallback = new Callback<[element: YTPolymerElement]>()
 
 const kevlarClassQueue: YTKevlarProperty<Function>[] = []
-
-let PolymerFakeBaseClass: (new () => YTPolymerController) | undefined
-let PolymerFakeBaseClassWithoutHtml: (new () => YTPolymerController) | undefined
 
 let environment: YTEnvironment
 let ytcfg: YTConfig
@@ -342,75 +323,6 @@ const overrideBootstrapLoader = <T>(type: string, processor: (data: T) => Promis
       }
     }
   })
-}
-
-const definePolymerClass = (ctor: new () => YTPolymerController) => new Proxy(ctor, {
-  construct(target, argArray, newTarget) {
-    return onPolymerCreate(Reflect.construct(target, argArray, newTarget))
-  },
-  apply(target, thisArg, argArray) {
-    const returnValue = Reflect.apply(target, thisArg, argArray)
-    onPolymerCreate(returnValue || thisArg)
-    return returnValue
-  }
-})
-
-const onPolymerCreate = <T extends YTPolymerController | undefined>(controller: T): T => {
-  if (typeof controller?.is === 'string') {
-    try {
-      YTPolymerCreateCallback.invoke(controller)
-    } catch (error) {
-      logger.warn('polymer create callback error:', error)
-    }
-  }
-
-  return controller
-}
-
-const onPolymerConnected = ({ self }: CallContext<YTPolymerElement, unknown[], void>): HookResult => {
-  // Ignore callbacks during move
-  if (PolymerElementMovingSymbol in self) {
-    delete self[PolymerElementMovingSymbol]
-    return HookResult.EXECUTION_CONTINUE
-  }
-
-  if (typeof self.is === 'string') {
-    try {
-      YTPolymerConnectCallback.invoke(self)
-    } catch (error) {
-      logger.warn('polymer connect callback error:', error)
-    }
-  }
-
-  return HookResult.EXECUTION_PASSTHROUGH
-}
-
-const onPolymerDisconnected = ({ self }: CallContext<YTPolymerElement, unknown[], void>): HookResult => {
-  // Ignore callbacks during move
-  if (PolymerElementMovingSymbol in self) return HookResult.EXECUTION_CONTINUE
-
-  if (typeof self.is === 'string') {
-    try {
-      YTPolymerDisconnectCallback.invoke(self)
-    } catch (error) {
-      logger.warn('polymer disconnect callback error:', error)
-    }
-  }
-
-  return HookResult.EXECUTION_PASSTHROUGH
-}
-
-const movePolymerElement = (node: Node): void => {
-  const element = node as YTPolymerElement
-  if (typeof element.is === 'string' && 'connectedCallback' in element) {
-    (node as unknown as YTPolymerElement)[PolymerElementMovingSymbol] = true
-  }
-
-  let current = node.firstChild
-  while (current != null) {
-    movePolymerElement(current)
-    current = current.nextSibling
-  }
 }
 
 export const isYTLoggedIn = (): boolean => {
@@ -577,26 +489,6 @@ export default class YTCoreBootstrapModule extends Feature {
         }
       },
 
-      // Override polymer controller constructor
-      PolymerFakeBaseClass: {
-        configurable: true,
-        get() {
-          return PolymerFakeBaseClass
-        },
-        set(ctor: typeof PolymerFakeBaseClass) {
-          if (typeof ctor === 'function') PolymerFakeBaseClass = definePolymerClass(ctor)
-        }
-      },
-      PolymerFakeBaseClassWithoutHtml: {
-        configurable: true,
-        get() {
-          return PolymerFakeBaseClassWithoutHtml
-        },
-        set(ctor: typeof PolymerFakeBaseClassWithoutHtml) {
-          if (typeof ctor === 'function') PolymerFakeBaseClassWithoutHtml = definePolymerClass(ctor)
-        }
-      },
-
       // Override kevlar global
       ...fromEntries(['default_kevlar', 'default_kevlar_base', '_yttv'].map(key => [key, {
         configurable: true,
@@ -656,28 +548,6 @@ export default class YTCoreBootstrapModule extends Feature {
     // Override bootstrap loading functions
     overrideBootstrapLoader('command', processInitialCommand)
     overrideBootstrapLoader('data', processInitialData)
-
-    customElements.define = new Hook(customElements.define).install(({ args }) => {
-      const prototype = args[1]?.prototype as Record<string, (this: YTPolymerElement, ...args: unknown[]) => void>
-      if (prototype == null) return HookResult.EXECUTION_PASSTHROUGH
-
-      const { connectedCallback, disconnectedCallback } = prototype
-
-      if (typeof connectedCallback === 'function') {
-        prototype.connectedCallback = new Hook(connectedCallback).install(onPolymerConnected).call
-      }
-
-      if (typeof disconnectedCallback === 'function') {
-        prototype.disconnectedCallback = new Hook(disconnectedCallback).install(onPolymerDisconnected).call
-      }
-
-      return HookResult.EXECUTION_PASSTHROUGH
-    }).call
-    Node.prototype.insertBefore = new Hook(Node.prototype.insertBefore).install(({ args: [node] }) => {
-      if (node.isConnected) movePolymerElement(node)
-
-      return HookResult.EXECUTION_PASSTHROUGH
-    }).call as typeof Node.prototype.insertBefore
 
     registerOverlayPage('Device', YTDevicePage)
 
