@@ -11,6 +11,9 @@ const logger = new Logger('YTCORE-POLYMER')
 export interface YTPolymerController<Tag extends string = string> {
   is: Tag
   hostElement: YTPolymerElement<Tag>
+
+  connectedCallback?(): void
+  disconnectedCallback?(): void
 }
 
 export interface YTPolymerElement<Tag extends string = string> extends HTMLElement {
@@ -28,6 +31,8 @@ export const YTPolymerDisconnectCallback = new Callback<[element: YTPolymerEleme
 
 let PolymerFakeBaseClass: (new () => YTPolymerController) | undefined
 let PolymerFakeBaseClassWithoutHtml: (new () => YTPolymerController) | undefined
+
+const lifecycleCallbackPlaceholder = (): void => { }
 
 const defineController = (ctor: new () => YTPolymerController) => new Proxy(ctor, {
   construct(target, argArray, newTarget) {
@@ -52,7 +57,7 @@ const onControllerCreate = <T extends YTPolymerController | undefined>(controlle
   return controller
 }
 
-const onElementConnected = ({ self }: CallContext<YTPolymerElement, unknown[], void>): HookResult => {
+const onElementConnected = ({ origin, self }: CallContext<YTPolymerElement, unknown[], void>): HookResult => {
   // Ignore callbacks during move
   if (ElementMovingSymbol in self) {
     delete self[ElementMovingSymbol]
@@ -65,12 +70,15 @@ const onElementConnected = ({ self }: CallContext<YTPolymerElement, unknown[], v
     } catch (error) {
       logger.warn('polymer connect callback error:', error)
     }
+
+    // In case callback exists in controller but not registered to element
+    if (origin === lifecycleCallbackPlaceholder) self.polymerController?.connectedCallback?.()
   }
 
   return HookResult.EXECUTION_PASSTHROUGH
 }
 
-const onElementDisconnected = ({ self }: CallContext<YTPolymerElement, unknown[], void>): HookResult => {
+const onElementDisconnected = ({ origin, self }: CallContext<YTPolymerElement, unknown[], void>): HookResult => {
   // Ignore callbacks during move
   if (ElementMovingSymbol in self) return HookResult.EXECUTION_CONTINUE
 
@@ -80,6 +88,9 @@ const onElementDisconnected = ({ self }: CallContext<YTPolymerElement, unknown[]
     } catch (error) {
       logger.warn('polymer disconnect callback error:', error)
     }
+
+    // In case callback exists in controller but not registered to element
+    if (origin === lifecycleCallbackPlaceholder) self.polymerController?.disconnectedCallback?.()
   }
 
   return HookResult.EXECUTION_PASSTHROUGH
@@ -140,15 +151,13 @@ export default class YTCorePolymerModule extends Feature {
       const prototype = args[1]?.prototype as Record<string, (this: YTPolymerElement, ...args: unknown[]) => void>
       if (prototype == null) return HookResult.EXECUTION_PASSTHROUGH
 
-      const { connectedCallback, disconnectedCallback } = prototype
+      let { connectedCallback, disconnectedCallback } = prototype
 
-      if (typeof connectedCallback === 'function') {
-        prototype.connectedCallback = new Hook(connectedCallback).install(onElementConnected).call
-      }
+      if (typeof connectedCallback !== 'function') connectedCallback = lifecycleCallbackPlaceholder
+      prototype.connectedCallback = new Hook(connectedCallback).install(onElementConnected).call
 
-      if (typeof disconnectedCallback === 'function') {
-        prototype.disconnectedCallback = new Hook(disconnectedCallback).install(onElementDisconnected).call
-      }
+      if (typeof disconnectedCallback !== 'function') disconnectedCallback = lifecycleCallbackPlaceholder
+      prototype.disconnectedCallback = new Hook(disconnectedCallback).install(onElementDisconnected).call
 
       return HookResult.EXECUTION_PASSTHROUGH
     }).call
