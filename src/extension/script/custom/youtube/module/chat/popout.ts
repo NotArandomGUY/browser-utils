@@ -3,7 +3,7 @@ import { YTEndpoint, YTRenderer, YTResponse, YTValueData, YTValueType } from '@e
 import { executeYTCommand, registerYTSignalActionHandler } from '@ext/custom/youtube/module/core/command'
 import { getYTConfigBool, registerYTConfigMenuItemGroup, YTConfigMenuItemType } from '@ext/custom/youtube/module/core/config'
 import { registerYTInnertubeRequestProcessor } from '@ext/custom/youtube/module/core/network'
-import { YTPolymerConnectCallback, YTPolymerDisconnectCallback, YTPolymerElement, ytpolymerMoveBefore } from '@ext/custom/youtube/module/core/polymer'
+import { YTPolymerConnectCallback, YTPolymerController, YTPolymerDisconnectCallback, YTPolymerElement, ytpolymerMoveBefore } from '@ext/custom/youtube/module/core/polymer'
 import { getYTPMainPlayer, YTPVideoPlayer } from '@ext/custom/youtube/module/player/bootstrap'
 import ContinuationToken, { LiveChatContinuationToken } from '@ext/custom/youtube/proto/continuation-token'
 import { decodeEntityKey, encodeEntityKey } from '@ext/custom/youtube/proto/entity-key'
@@ -31,6 +31,7 @@ const PLAYER_KEEPALIVE_TIMEOUT = 60e3 // 1 min
 const LIVE_CHAT_MIN_W = 298
 const LIVE_CHAT_MIN_H = 320
 const LIVE_CHAT_FETCH_INTERVAL = 100 // 100ms between requests
+const LIVE_CHAT_ANIMATION_INTERVAL = 425 // 425ms or above between messages for animation
 
 const LiveChatPathname = '/live_chat'
 const LiveChatReplayPathname = '/live_chat_replay'
@@ -111,25 +112,27 @@ type PopoutMessageDataMap = {
   [PopoutMessageType.TRIGGER_ACTION]: { [N in keyof YTActionMap]: [name: N, data: YTActionMap[N]] }[keyof YTActionMap]
 }
 
+interface YTActionRouterBehavior {
+  actionRouter_?: {
+    actionRoutingMap?: Map<string, Map<HTMLElement | { hostElement: HTMLElement } | number, (...args: unknown[]) => void>>
+
+    triggerAction?(actionName: string): void
+    triggerOptionalAction?(actionName: string): void
+    handleAction?(action: YTAction): void
+  }
+
+  created?(): void
+  attached?(): void
+  detached?(): void
+  onYtAction_?(event: CustomEvent<YTAction>): void
+  onYtActionBoundListener_?(event: CustomEvent<YTAction>): void
+}
+
 const YTLiveChatAppTagName = 'yt-live-chat-app'
 const YTLiveChatAppChannel = Symbol()
 
 interface YTLiveChatApp extends YTPolymerElement<typeof YTLiveChatAppTagName> {
-  ytActionRouterBehavior?: Partial<{
-    actionRouter_: Partial<{
-      actionRoutingMap: Map<string, Map<HTMLElement | { hostElement: HTMLElement } | number, (...args: unknown[]) => void>>
-
-      triggerAction(actionName: string): void
-      triggerOptionalAction(actionName: string): void
-      handleAction(action: YTAction): void
-    }>
-
-    created(): void
-    attached(): void
-    detached(): void
-    onYtAction_(event: CustomEvent<YTAction>): void
-    onYtActionBoundListener_(event: CustomEvent<YTAction>): void
-  }>
+  ytActionRouterBehavior?: YTActionRouterBehavior
 
   [YTLiveChatAppChannel]?: ChatAppMessageChannel
 }
@@ -150,7 +153,18 @@ const YTLiveChatHeaderRendererTagName = 'yt-live-chat-header-renderer'
 
 const YTLiveChatItemListRendererTagName = 'yt-live-chat-item-list-renderer'
 
+interface YTLiveChatItemListRendererController extends YTPolymerController<typeof YTLiveChatItemListRendererTagName> {
+  hostElement: YTLiveChatItemListRenderer
+
+  chatRateMs_?: number
+  scrollTimeRemainingMs_?: number
+
+  clearList?(): void
+}
+
 interface YTLiveChatItemListRenderer extends YTPolymerElement<typeof YTLiveChatItemListRendererTagName> {
+  polymerController?: YTLiveChatItemListRendererController
+
   clearList?(): void
 }
 
@@ -211,6 +225,55 @@ const updateGetLiveChatResponse = ({ continuationContents }: YTValueData<YTRespo
 
     data.emojiFountainDataEntityKey = encodedKey
   }, YTValueCallbackType.PRE, ctx)
+}
+
+const installScopedActionRouterBehavior = (behavior: YTActionRouterBehavior): void => {
+  let { ['actionRouter_']: actionRouter, ['onYtAction_']: onYtAction } = behavior
+
+  const actionRoutingMap = actionRouter?.actionRoutingMap
+  if (onYtAction == null || actionRoutingMap == null) {
+    logger.warn('failed to find action router fields')
+    return
+  }
+
+  onYtAction = new Hook(onYtAction).install(ctx => {
+    try {
+      const { args: [event] } = ctx
+
+      if (!(event instanceof CustomEvent)) throw new Error('unexpected argument')
+
+      const { target, detail: { actionName, optionalAction, args: optionalArgs, returnValue } } = event
+
+      const targetApp = target instanceof HTMLElement ? target.closest<YTLiveChatApp>(YTLiveChatAppTagName) : null
+      const args = optionalArgs ?? []
+
+      actionRoutingMap.get(actionName)?.forEach((callback, key) => {
+        if (typeof callback !== 'function') throw new Error('invalid action callback')
+
+        let callbackApp: HTMLElement | undefined | null
+        if (key instanceof HTMLElement) {
+          callbackApp = key
+        } else if (typeof key === 'object' && 'hostElement' in key) {
+          callbackApp = key.hostElement
+        }
+        callbackApp = callbackApp?.closest<YTLiveChatApp>(YTLiveChatAppTagName)
+
+        if (targetApp != null && callbackApp != null && targetApp !== callbackApp) return
+
+        returnValue.push(callback(...args))
+      })
+
+      if (!optionalAction && returnValue.length === 0) throw new Error('unhandled action')
+
+      return HookResult.EXECUTION_CONTINUE
+    } catch (error) {
+      logger.debug('handle action error:', error)
+      return HookResult.EXECUTION_PASSTHROUGH
+    }
+  }).call
+
+  getPrototypeOf(behavior)['onYtAction_'] = onYtAction
+  behavior['onYtActionBoundListener_'] = onYtAction.bind(behavior)
 }
 
 class MainAppMessageChannel extends MessageChannel<PopoutMessageDataMap, PopoutMessageType> {
@@ -477,10 +540,16 @@ class ChatAppMessageChannel extends MessageChannel<PopoutMessageDataMap, PopoutM
     app[YTLiveChatAppChannel] = this
   }
 
-  private get renderer_(): YTLiveChatRenderer | null {
-    const { app } = this
+  /*@__MANGLE_PROP__*/public get updateRate(): number {
+    return 1e3 / (this.itemListRenderer_?.polymerController?.['chatRateMs_'] || 1)
+  }
 
-    return app.querySelector<YTLiveChatRenderer>(YTLiveChatRendererTagName)
+  private get renderer_(): YTLiveChatRenderer | null {
+    return this.app.querySelector<YTLiveChatRenderer>(YTLiveChatRendererTagName)
+  }
+
+  private get itemListRenderer_(): YTLiveChatItemListRenderer | null {
+    return this.app.querySelector<YTLiveChatItemListRenderer>(YTLiveChatItemListRendererTagName)
   }
 
   public bind(target: number | null): boolean {
@@ -667,6 +736,7 @@ class ChatAppMessageChannel extends MessageChannel<PopoutMessageDataMap, PopoutM
 class ChatShellMessageChannel extends MessageChannel<PopoutMessageDataMap, PopoutMessageType> {
   private readonly background_: ChatAppMessageChannel[] = []
   private readonly foreground_: ChatAppMessageChannel[] = []
+  private animation_: boolean = true
   private channelId_: number = 0
   private cols_: number = 0
   private rows_: number = 0
@@ -683,62 +753,40 @@ class ChatShellMessageChannel extends MessageChannel<PopoutMessageDataMap, Popou
     })
 
     YTPolymerConnectCallback.registerCallback(element => {
-      if (element.is !== YTLiveChatAppTagName || YTLiveChatAppChannel in element) return
+      switch (element.is) {
+        case YTLiveChatAppTagName: {
+          if (YTLiveChatAppChannel in element) return
 
-      const channel = this.initApp_(element as YTLiveChatApp)
-      if (channel == null) return
+          const channel = this.initApp_(element as YTLiveChatApp)
+          if (channel == null) return
 
-      const behavior = channel.app.ytActionRouterBehavior
-      if (behavior == null) {
-        logger.warn('failed to find action router behavior')
-        return
-      }
-      let { ['actionRouter_']: actionRouter, ['onYtAction_']: onYtAction } = behavior
+          const behavior = channel.app.ytActionRouterBehavior
+          if (behavior == null) {
+            logger.warn('failed to find action router behavior')
+            return
+          }
 
-      const actionRoutingMap = actionRouter?.actionRoutingMap
-      if (onYtAction == null || actionRoutingMap == null) {
-        logger.warn('failed to find action router fields')
-        return
-      }
-
-      onYtAction = new Hook(onYtAction).install(ctx => {
-        try {
-          const { args: [event] } = ctx
-
-          if (!(event instanceof CustomEvent)) throw new Error('unexpected argument')
-
-          const { target, detail: { actionName, optionalAction, args: optionalArgs, returnValue } } = event
-
-          const targetApp = target instanceof HTMLElement ? target.closest<YTLiveChatApp>(YTLiveChatAppTagName) : null
-          const args = optionalArgs ?? []
-
-          actionRoutingMap.get(actionName)?.forEach((callback, key) => {
-            if (typeof callback !== 'function') throw new Error('invalid action callback')
-
-            let callbackApp: HTMLElement | undefined | null
-            if (key instanceof HTMLElement) {
-              callbackApp = key
-            } else if (typeof key === 'object' && 'hostElement' in key) {
-              callbackApp = key.hostElement
-            }
-            callbackApp = callbackApp?.closest<YTLiveChatApp>(YTLiveChatAppTagName)
-
-            if (targetApp != null && callbackApp != null && targetApp !== callbackApp) return
-
-            returnValue.push(callback(...args))
-          })
-
-          if (!optionalAction && returnValue.length === 0) throw new Error('unhandled action')
-
-          return HookResult.EXECUTION_CONTINUE
-        } catch (error) {
-          logger.debug('handle action error:', error)
-          return HookResult.EXECUTION_PASSTHROUGH
+          installScopedActionRouterBehavior(behavior)
+          return
         }
-      }).call
+        case YTLiveChatItemListRendererTagName: {
+          const controller = (element as YTLiveChatItemListRenderer).polymerController
+          if (controller == null) return
 
-      getPrototypeOf(behavior)['onYtAction_'] = onYtAction
-      behavior['onYtActionBoundListener_'] = onYtAction.bind(behavior)
+          let scrollTimeRemainingMs = 0
+
+          defineProperty(controller, 'scrollTimeRemainingMs_', {
+            configurable: true,
+            get() {
+              return scrollTimeRemainingMs
+            },
+            set(value: number) {
+              if (this.animation_ || value < scrollTimeRemainingMs) scrollTimeRemainingMs = value
+            }
+          })
+          return
+        }
+      }
     })
     YTPolymerDisconnectCallback.registerCallback(element => {
       if (element.is === YTLiveChatItemListRendererTagName) (element as YTLiveChatItemListRenderer).clearList?.()
@@ -976,6 +1024,8 @@ class ChatShellMessageChannel extends MessageChannel<PopoutMessageDataMap, Popou
     const { background_, foreground_, full_ } = this
 
     foreground_.forEach(channel => channel.update())
+    this.animation_ = (1e3 / foreground_.reduce((p, c) => p + c.updateRate, 0)) >= LIVE_CHAT_ANIMATION_INTERVAL
+
     if (background_.length === 0 && full_) return
 
     this.broadcast(PopoutMessageType.POPOUT_ANNOUNCE, [])
