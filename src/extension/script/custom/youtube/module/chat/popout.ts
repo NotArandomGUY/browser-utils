@@ -868,7 +868,7 @@ class ChatShellMessageChannel extends MessageChannel<PopoutMessageDataMap, Popou
     switch (message.type) { // NOSONAR
       case PopoutMessageType.PLAYER_ANNOUNCE: {
         // Find or allocate unbounded chat app
-        const channel = this.grabApp_()
+        const channel = this.grabApp_(source)
         if (channel == null) return
 
         // Initiate binding to player
@@ -909,10 +909,10 @@ class ChatShellMessageChannel extends MessageChannel<PopoutMessageDataMap, Popou
     return channel
   }
 
-  private grabApp_(): ChatAppMessageChannel | null {
+  private grabApp_(source?: number): ChatAppMessageChannel | null {
     const { background_, foreground_ } = this
 
-    return background_[0] ?? foreground_.find(({ boundTo }) => boundTo == null) ?? this.initApp_()
+    return background_[0] ?? foreground_.find(({ boundTo }) => boundTo == null || (source != null && boundTo === source)) ?? this.initApp_()
   }
 
   private resizeGrid_(forced: boolean): void {
