@@ -10,7 +10,8 @@ const logger = new Logger('YTCORE-POLYMER')
 
 export interface YTPolymerController<Tag extends string = string> {
   is: Tag
-  hostElement: YTPolymerElement<Tag>
+  hostElement?: YTPolymerElement<Tag>
+  isAttached?: boolean
 
   connectedCallback?(): void
   disconnectedCallback?(): void
@@ -72,7 +73,8 @@ const onElementConnected = ({ origin, self }: CallContext<YTPolymerElement, unkn
     }
 
     // In case callback exists in controller but not registered to element
-    if (origin === lifecycleCallbackPlaceholder) self.polymerController?.connectedCallback?.()
+    const controller = self.polymerController
+    if (origin === lifecycleCallbackPlaceholder && controller?.isAttached === false) controller.connectedCallback?.()
   }
 
   return HookResult.EXECUTION_PASSTHROUGH
@@ -90,7 +92,8 @@ const onElementDisconnected = ({ origin, self }: CallContext<YTPolymerElement, u
     }
 
     // In case callback exists in controller but not registered to element
-    if (origin === lifecycleCallbackPlaceholder) self.polymerController?.disconnectedCallback?.()
+    const controller = self.polymerController
+    if (origin === lifecycleCallbackPlaceholder && controller?.isAttached === true) controller.disconnectedCallback?.()
   }
 
   return HookResult.EXECUTION_PASSTHROUGH

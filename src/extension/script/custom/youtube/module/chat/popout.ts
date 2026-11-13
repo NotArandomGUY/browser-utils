@@ -154,7 +154,7 @@ const YTLiveChatHeaderRendererTagName = 'yt-live-chat-header-renderer'
 const YTLiveChatItemListRendererTagName = 'yt-live-chat-item-list-renderer'
 
 interface YTLiveChatItemListRendererController extends YTPolymerController<typeof YTLiveChatItemListRendererTagName> {
-  hostElement: YTLiveChatItemListRenderer
+  hostElement?: YTLiveChatItemListRenderer
 
   chatRateMs_?: number
   scrollTimeRemainingMs_?: number
