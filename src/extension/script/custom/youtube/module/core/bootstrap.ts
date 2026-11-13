@@ -94,18 +94,18 @@ export interface YTInnertubeContext {
   }>
 }
 
-export type YTKevlarProperty<T = unknown> = [kevlar: Record<string, unknown>, name: string, value: T]
+export type YTGlobalProperty<T = unknown> = [kevlar: Record<string, unknown>, name: string, value: T]
 
-export interface YTKevlarInjector {
-  addProvider(provider: YTKevlarProvider): void
+export interface YTGlobalInjector {
+  addProvider(provider: YTGlobalProvider): void
 }
 
-export interface YTKevlarInjectionToken {
+export interface YTGlobalInjectionToken {
   name: string
 }
 
-export interface YTKevlarProvider {
-  provide: YTKevlarInjectionToken | Function
+export interface YTGlobalProvider {
+  provide: YTGlobalInjectionToken | Function
   useClass?: Function
   useFactory?: () => unknown
   useValue?: unknown
@@ -194,17 +194,18 @@ export interface YTSearchboxSettings {
 }
 
 const AppTagNameRegexp = /^yt.*-app$/i
-const KevlarSingletonRegexp = /[a-zA-Z_$][\w$]*\|\|\([a-zA-Z_$][\w$]*=new\s+[a-zA-Z_$][\w$]*\);return [a-zA-Z_$][\w$]*/s
-const KevlarClassDeferCount = 8
+const GlobalVariableNames = ['default_base_module_set', 'default_kevlar', 'default_kevlar_base', 'default_live_chat_base', '_yttv']
+const GlobalSingletonRegexp = /[a-zA-Z_$][\w$]*\|\|\([a-zA-Z_$][\w$]*=new\s+[a-zA-Z_$][\w$]*\);return [a-zA-Z_$][\w$]*/s
+const GlobalClassDeferCount = 8
 
 export const YTConfigInitCallback = new Callback<[ytcfg: YTConfig]>()
-export const YTKevlarPropertyDefineCallback = new Callback<YTKevlarProperty>()
-export const YTKevlarMethodDefineCallback = new Callback<YTKevlarProperty<Function>>()
-export const YTKevlarClassDefineCallback = new Callback<YTKevlarProperty<Function>>()
-export const YTKevlarAddProviderCallback = new Callback<[provider: YTKevlarProvider]>()
+export const YTGlobalPropertyDefineCallback = new Callback<YTGlobalProperty>()
+export const YTGlobalMethodDefineCallback = new Callback<YTGlobalProperty<Function>>()
+export const YTGlobalClassDefineCallback = new Callback<YTGlobalProperty<Function>>()
+export const YTGlobalAddProviderCallback = new Callback<[provider: YTGlobalProvider]>()
 export const YTPlayerCreateCallback = new Callback<[container: HTMLElement, config?: YTPlayerConfig, webPlayerContextConfig?: YTPlayerWebPlayerContextConfig]>()
 
-const kevlarClassQueue: YTKevlarProperty<Function>[] = []
+const globalClassQueue: YTGlobalProperty<Function>[] = []
 
 let environment: YTEnvironment
 let ytcfg: YTConfig
@@ -490,8 +491,9 @@ export default class YTCoreBootstrapModule extends Feature {
       },
 
       // Override kevlar global
-      ...fromEntries(['default_kevlar', 'default_kevlar_base', '_yttv'].map(key => [key, {
+      ...fromEntries(GlobalVariableNames.map(key => [key, {
         configurable: true,
+        enumerable: false,
         set(value) {
           defineProperty(window, key, {
             configurable: true,
@@ -500,7 +502,7 @@ export default class YTCoreBootstrapModule extends Feature {
             value: new Proxy(value, {
               set(target, p, newValue, receiver) {
                 const set = Reflect.set(target, p, newValue, receiver)
-                if (typeof p === 'string') YTKevlarPropertyDefineCallback.invoke(target, p, newValue)
+                if (typeof p === 'string') YTGlobalPropertyDefineCallback.invoke(target, p, newValue)
                 return set
               }
             })
@@ -509,25 +511,25 @@ export default class YTCoreBootstrapModule extends Feature {
       }]))
     })
 
-    YTKevlarPropertyDefineCallback.registerCallback((kevlar, name, value) => {
+    YTGlobalPropertyDefineCallback.registerCallback((kevlar, name, value) => {
       if (typeof value !== 'function') return
 
-      kevlarClassQueue.push([kevlar, name, value])
-      if (kevlarClassQueue.length > KevlarClassDeferCount) YTKevlarClassDefineCallback.invoke(...kevlarClassQueue.shift()!)
+      globalClassQueue.push([kevlar, name, value])
+      if (globalClassQueue.length > GlobalClassDeferCount) YTGlobalClassDefineCallback.invoke(...globalClassQueue.shift()!)
 
-      YTKevlarMethodDefineCallback.invoke(kevlar, name, value)
+      YTGlobalMethodDefineCallback.invoke(kevlar, name, value)
     })
-    YTKevlarMethodDefineCallback.registerCallback((kevlar, name, method) => {
+    YTGlobalMethodDefineCallback.registerCallback((kevlar, name, method) => {
       const body = String(method)
-      if (!KevlarSingletonRegexp.test(body)) return
+      if (!GlobalSingletonRegexp.test(body)) return
 
       kevlar[name] = new Hook(method as () => object).install(ctx => {
         const { origin, self, args } = ctx
-        const instance = origin.apply(self, args) as YTKevlarInjector
+        const instance = origin.apply(self, args) as YTGlobalInjector
 
         if ('addProvider' in instance) {
           instance.addProvider = new Hook(instance.addProvider).install(ctx => {
-            YTKevlarAddProviderCallback.invoke(ctx.args[0])
+            YTGlobalAddProviderCallback.invoke(ctx.args[0])
             return HookResult.EXECUTION_PASSTHROUGH
           }).call
         }
@@ -542,7 +544,7 @@ export default class YTCoreBootstrapModule extends Feature {
       logger.debug('app polymer connected, element:', element)
 
       // Process remaining kevlar class
-      kevlarClassQueue.splice(0).forEach(prop => YTKevlarClassDefineCallback.invoke(...prop))
+      globalClassQueue.splice(0).forEach(prop => YTGlobalClassDefineCallback.invoke(...prop))
     })
 
     // Override bootstrap loading functions

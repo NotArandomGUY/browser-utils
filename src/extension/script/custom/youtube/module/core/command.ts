@@ -1,5 +1,5 @@
 import { YTEndpoint, YTValueData, YTValueType } from '@ext/custom/youtube/api/schema'
-import { YTKevlarClassDefineCallback } from '@ext/custom/youtube/module/core/bootstrap'
+import { YTGlobalClassDefineCallback } from '@ext/custom/youtube/module/core/bootstrap'
 import { defineProperty } from '@ext/global/object'
 import { Feature } from '@ext/lib/feature'
 import Hook, { CallContext, HookResult } from '@ext/lib/intercept/hook'
@@ -64,7 +64,7 @@ export default class YTCoreCommandModule extends Feature {
   }
 
   protected activate(): boolean {
-    YTKevlarClassDefineCallback.registerCallback((_kevlar, _name, value) => {
+    YTGlobalClassDefineCallback.registerCallback((_kevlar, _name, value) => {
       const prototype = typeof value === 'function' ? value.prototype : null
       if (prototype == null) return
 

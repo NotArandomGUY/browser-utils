@@ -1,7 +1,7 @@
 import { registerOverlayPage } from '@ext/common/preload/overlay'
 import { registerYTValueProcessor } from '@ext/custom/youtube/api/processor'
 import { YTCommon, YTEndpoint, YTRenderer, YTResponse, YTValueData, YTValueType } from '@ext/custom/youtube/api/schema'
-import { YTKevlarMethodDefineCallback } from '@ext/custom/youtube/module/core/bootstrap'
+import { YTGlobalMethodDefineCallback } from '@ext/custom/youtube/module/core/bootstrap'
 import { registerYTInnertubeRequestProcessor, YTInnertubeRequest, YTInnertubeRequestContext, YTInnertubeRequestEndpoint, YTInnertubeRequestPlaybackContext } from '@ext/custom/youtube/module/core/network'
 import { ytadIgnoreResponse } from '@ext/custom/youtube/module/miscs/ads'
 import YTDownloadPage from '@ext/custom/youtube/pages/download'
@@ -461,7 +461,7 @@ export default class YTMiscsDownloadModule extends Feature {
 
   protected activate(cleanupCallbacks: Function[]): boolean {
     cleanupCallbacks.push(
-      YTKevlarMethodDefineCallback.registerCallback((_kevlar, _name, fn) => {
+      YTGlobalMethodDefineCallback.registerCallback((_kevlar, _name, fn) => {
         if (getAuthHeaderValue != null || !GET_AUTH_HEADER_VALUE_REGEXP.test(String(fn))) return
 
         getAuthHeaderValue = fn as NonNullable<typeof getAuthHeaderValue>

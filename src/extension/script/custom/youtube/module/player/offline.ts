@@ -1,6 +1,6 @@
 import { registerYTValueProcessor } from '@ext/custom/youtube/api/processor'
 import { YTCommon, YTEndpoint, YTResponse, YTValueData } from '@ext/custom/youtube/api/schema'
-import { YTKevlarAddProviderCallback, YTKevlarMethodDefineCallback, YTKevlarProperty, YTPlayerCreateCallback } from '@ext/custom/youtube/module/core/bootstrap'
+import { YTGlobalAddProviderCallback, YTGlobalMethodDefineCallback, YTGlobalProperty, YTPlayerCreateCallback } from '@ext/custom/youtube/module/core/bootstrap'
 import { decodeEntityKey, EntityType } from '@ext/custom/youtube/proto/entity-key'
 import { getNonce } from '@ext/custom/youtube/utils/crypto'
 import { getYTLocalEntitiesByType, getYTLocalEntityByKey, getYTLocalEntityByType, getYTLocalMediaIndex, putYTLocalEntity, YTLocalEntity, YTLocalMediaType } from '@ext/custom/youtube/utils/local'
@@ -27,7 +27,7 @@ const TRANSFER_DOWNLOAD_STATE_MAP = {
   'TRANSFER_STATE_TRANSFERRING': 'DOWNLOAD_STATE_DOWNLOAD_IN_PROGRESS'
 } satisfies Partial<Record<YTLocalEntity<EntityType.transfer>['data']['transferState'], YTLocalEntity<EntityType.downloadStatusEntity>['data']['downloadState']>>
 
-const reduxMethodCandidates: YTKevlarProperty<Function>[] = []
+const reduxMethodCandidates: YTGlobalProperty<Function>[] = []
 const reduxCache = new Map<YTReduxMethodType, [key: string, value: unknown]>()
 
 const getReduxCacheKey = (entities?: YTReduxEntities): string => {
@@ -159,8 +159,8 @@ export default class YTPlayerOfflineModule extends Feature {
   }
 
   protected activate(): boolean {
-    YTKevlarMethodDefineCallback.registerCallback(matchReduxMethod)
-    YTKevlarAddProviderCallback.registerCallback(({ provide, useClass }) => {
+    YTGlobalMethodDefineCallback.registerCallback(matchReduxMethod)
+    YTGlobalAddProviderCallback.registerCallback(({ provide, useClass }) => {
       const prototype = useClass?.prototype
       if (!provide.name.startsWith('DOWNLOAD_') || prototype == null) return
 
