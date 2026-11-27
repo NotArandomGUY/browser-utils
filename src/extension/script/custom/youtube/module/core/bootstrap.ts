@@ -330,22 +330,20 @@ export const isYTLoggedIn = (): boolean => {
   return ytcfg?.get('LOGGED_IN', false) ?? false
 }
 
-export const getYTPrefCookie = (): URLSearchParams => {
-  return new URLSearchParams(document.cookie.split(';').filter(entry => entry.startsWith('PREF=')).map(entry => entry.slice(5)).join('&'))
+export const getYTPrefCookie = (): Record<string, string> => {
+  return fromEntries(new URLSearchParams(document.cookie.split(/;\s*/).filter(entry => entry.startsWith('PREF=')).map(entry => entry.slice(5)).join('&')).entries())
 }
 
-export const getYTPrefCookieEntry = (key: string): string | null => {
-  return getYTPrefCookie().get(key)
+export const getYTPrefCookieEntry = (key: string): string | undefined => {
+  return getYTPrefCookie()[key]
 }
 
-export const setYTPrefCookie = (pref: URLSearchParams): void => {
-  document.cookie = `PREF=${pref.toString()};max-age=31536000;path=/;samesite=none;secure`
+export const setYTPrefCookie = (pref: Record<string, string>): void => {
+  document.cookie = `PREF=${new URLSearchParams(pref)};max-age=31536000;path=/;samesite=none;secure`
 }
 
 export const setYTPrefCookieEntry = (key: string, value: string): void => {
-  const pref = getYTPrefCookie()
-  pref.set(key, value)
-  setYTPrefCookie(pref)
+  setYTPrefCookie({ ...getYTPrefCookie(), [key]: value })
 }
 
 export default class YTCoreBootstrapModule extends Feature {
