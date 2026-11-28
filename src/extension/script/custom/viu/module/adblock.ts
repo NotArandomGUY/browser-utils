@@ -46,13 +46,16 @@ export default class ViuAdblockModule extends Feature {
 
       if (node instanceof HTMLScriptElement) {
         if (
-          (node.src.length === 0 && (node.textContent == null || node.textContent.length === 0)) ||
+          (node.src.length === 0 && !node.textContent) ||
           node.src.includes('/_next/static') ||
           node.type === 'application/ld+json' ||
-          node.dataset['webpack']
+          node.dataset['webpack'] ||
+          node.dataset['rspack'] ||
+          /(^|-)(auth|scroll)/.test(node.id)
         ) return HookResult.EXECUTION_PASSTHROUGH
 
         logger.debug('intercepted script element from append', node)
+
         node.dispatchEvent(new Event('load'))
         return HookResult.EXECUTION_CONTINUE
       }

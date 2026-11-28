@@ -181,30 +181,35 @@ function onJWPlayerInit() {
   const { setup } = jwPlayer
 
   jwPlayer.setup = (options: Partial<jwplayer.PlayerConfig & {
-    onAdBreakStart?: () => void
-    onAdBreakEnd?: () => void
-    onAdPlay?: () => void
-    onAdPause?: () => void
-    onAdRequest?: () => void
-    onAdBlock?: () => void
+    onAdBreakStart: () => void
+    onAdBreakEnd: () => void
+    onAdError: () => void
+    onAdImpression: () => void
+    onAdPlay: () => void
+    onAdPause: () => void
+    onAdRequest: () => void
+    onAdBlock: () => void
     vodMeta: Partial<{
       adBreaks: []
       adSpec: Partial<{ midrolls: [], postrolls: [], prerolls: [] }>
       enableAdSchedule: boolean
     }>
+    youboraId: string
   }>): jwplayer.JWPlayer => {
     logger.debug('player setup:', options)
 
-    const { vodMeta } = options
+    const { vodMeta, plugins } = options
 
-    if (options.advertising) delete options.advertising
-    if (options.ga) delete options.ga
-    if (options.onAdBreakStart) delete options.onAdBreakStart
-    if (options.onAdBreakEnd) delete options.onAdBreakEnd
-    if (options.onAdPlay) delete options.onAdPlay
-    if (options.onAdPause) delete options.onAdPause
-    if (options.onAdRequest) delete options.onAdRequest
-    if (options.onAdBlock) delete options.onAdBlock
+    delete options.advertising
+    delete options.ga
+    delete options.onAdBreakStart
+    delete options.onAdBreakEnd
+    delete options.onAdError
+    delete options.onAdImpression
+    delete options.onAdPlay
+    delete options.onAdPause
+    delete options.onAdRequest
+    delete options.onAdBlock
     if (vodMeta) {
       vodMeta.adBreaks?.splice(0)
       vodMeta.adSpec?.midrolls?.splice(0)
@@ -212,6 +217,8 @@ function onJWPlayerInit() {
       vodMeta.adSpec?.prerolls?.splice(0)
       vodMeta.enableAdSchedule = false
     }
+    delete plugins?.customYouboraPlugin
+    delete options.youboraId
 
     return setup.call(jwPlayer, options)
   }
@@ -235,22 +242,30 @@ function initJWPlayerModule(): void {
     '_': {
       enumerable: true,
       get: () => nativePlayerCtor?._,
-      set: (v) => nativePlayerCtor ? nativePlayerCtor._ = v : null
+      set: (v) => {
+        if (nativePlayerCtor) nativePlayerCtor._ = v
+      }
     },
     'utils': {
       enumerable: true,
       get: () => nativePlayerCtor?.utils,
-      set: (v) => nativePlayerCtor ? nativePlayerCtor.utils = v : null
+      set: (v) => {
+        if (nativePlayerCtor) nativePlayerCtor.utils = v
+      }
     },
     'vid': {
       enumerable: true,
       get: () => nativePlayerCtor?.vid,
-      set: (v) => nativePlayerCtor ? nativePlayerCtor.vid = v : null
+      set: (v) => {
+        if (nativePlayerCtor) nativePlayerCtor.vid = v
+      }
     },
     'key': {
       enumerable: true,
       get: () => nativePlayerCtor?.key,
-      set: (v) => nativePlayerCtor ? nativePlayerCtor.key = v : null
+      set: (v) => {
+        if (nativePlayerCtor) nativePlayerCtor.key = v
+      }
     }
   })
 
