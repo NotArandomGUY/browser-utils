@@ -59,6 +59,8 @@ function render() {
       dark: '#6f064cff',
       light: VIU_STATE.connectedPeer > 0 ? '#38fa58ff' : '#5bc8feff'
     }
+  }).catch(error => {
+    renderText('red', `QR Code render error: ${error instanceof Error ? error.message : error}`)
   })
 
   if (VIU_STATE.connectedPeer <= 0) return

@@ -8,16 +8,13 @@ const logger = new Logger('VIU-WEBPACK')
 const onLoadExportNameCallbackMap: { [name: string]: (obj: object) => void } = {}
 const onLoadPropNameCallbackMap: { [name: string]: (obj: object) => void } = {}
 
-function onWebpackLoaderInjected(loaderList: WebpackRuntime[]): void {
-  const loader = loaderList[0]
-  if (loader == null) {
-    logger.warn('failed to inject loader')
-    return
-  }
+function onWebpackRuntimeLoaded(runtimeList: WebpackRuntime[]): void {
+  const runtime = runtimeList[0]
+  if (runtime == null) throw new Error('runtime is null')
 
   window['__webpack_runtime_list__'] = __webpack_runtime_list__
 
-  loader.onModuleLoadedCallback = (module) => {
+  runtime.onModuleLoadedCallback = (module) => {
     const { exports } = module
     if (exports == null || typeof exports !== 'object') return
 
@@ -32,6 +29,26 @@ function onWebpackLoaderInjected(loaderList: WebpackRuntime[]): void {
       }
     }
   }
+}
+
+async function loadWebpackRuntime(url: string): Promise<void> {
+  let script: string | undefined
+  let lastError: unknown
+
+  for (let attempts = 3; attempts > 0; --attempts) {
+    try {
+      const response = await fetch(url, { method: 'GET' })
+      script = await response.text()
+      break
+    } catch (error) {
+      lastError = error
+    }
+  }
+
+  if (script == null) throw lastError
+
+  createWebpackRuntimeFromScript(script)
+  onWebpackRuntimeLoaded(__webpack_runtime_list__)
 }
 
 export function loadWebpackObjectByExportName<T extends object>(name: string, callback: (obj: T) => void): void {
@@ -56,9 +73,8 @@ export default class ViuWebpackModule extends Feature {
       webpackChunk.src = ''
       webpackChunk.remove()
 
-      fetch(webpackUrl, { method: 'GET' }).then(async (rsp) => {
-        createWebpackRuntimeFromScript(await rsp.text())
-        onWebpackLoaderInjected(__webpack_runtime_list__)
+      loadWebpackRuntime(webpackUrl).catch(error => {
+        logger.warn('failed to load runtime', error)
       })
     })
 
