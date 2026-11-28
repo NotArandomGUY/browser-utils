@@ -61,7 +61,7 @@ export function loadWebpackObjectByPropName<T extends object>(name: string, call
 
 export default class ViuWebpackModule extends Feature {
   protected activate(): boolean {
-    interruptWebpackRuntime(chunkLoadingGlobal => ['bitmovin_player', 'jwplayer'].includes(chunkLoadingGlobal.slice(12)))
+    interruptWebpackRuntime(chunkLoadingGlobal => !['bitmovin_player', 'jwplayer'].includes(chunkLoadingGlobal.slice(12)))
 
     window.addEventListener('load', () => {
       const webpackChunk = document.querySelector<HTMLScriptElement>('script[src*="chunks/webpack"]')

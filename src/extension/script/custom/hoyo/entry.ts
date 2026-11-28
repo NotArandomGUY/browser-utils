@@ -14,5 +14,5 @@ registerFeatureGroup('hoyo', group => {
 
 interruptWebpackRuntime((chunkLoadingGlobal) => {
   console.log('webpack runtime load:', chunkLoadingGlobal)
-  return true
+  return false
 })

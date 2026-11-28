@@ -1,4 +1,3 @@
-import { floor, random } from '@ext/global/math'
 import { assign, defineProperties, defineProperty, fromEntries, getOwnPropertyNames, getPrototypeOf, keys } from '@ext/global/object'
 import Hook, { HookResult } from '@ext/lib/intercept/hook'
 import Logger from '@ext/lib/logger'
@@ -313,16 +312,16 @@ export class WebpackRuntime {
 
   public publicPath: RuntimeProxy[RuntimeField.publicPath]
   public entryModuleId: RuntimeProxy[RuntimeField.entryModuleId]
-  public moduleCache: RuntimeProxy[RuntimeField.moduleCache]
-  public moduleFactories: RuntimeProxy[RuntimeField.moduleFactories]
-  public ensureChunkHandlers: RuntimeProxy[RuntimeField.ensureChunkHandlers]
+  public moduleCache: RuntimeProxy[RuntimeField.moduleCache] = {}
+  public moduleFactories: RuntimeProxy[RuntimeField.moduleFactories] = {}
+  public ensureChunkHandlers: RuntimeProxy[RuntimeField.ensureChunkHandlers] = {}
   public scriptNonce: RuntimeProxy[RuntimeField.scriptNonce]
   public global: RuntimeProxy[RuntimeField.global]
-  public amdOptions: RuntimeProxy[RuntimeField.amdOptions]
+  public amdOptions: RuntimeProxy[RuntimeField.amdOptions] = {}
 
-  private readonly inProgress: { [url: string]: Array<(evt: Event) => void> }
-  private policy: Partial<TrustedTypePolicy> | null
-  private readonly deferred: DeferredChunkData[]
+  private readonly inProgress: { [url: string]: Array<(evt: Event) => void> } = {}
+  private policy: Partial<TrustedTypePolicy> | null = null
+  private readonly deferred: DeferredChunkData[] = []
   private readonly installedChunks: { [chunkId: ChunkID]: [(value?: any) => void, (reason?: any) => void, Promise<any>] | 0 }
 
   /*************************/
@@ -330,12 +329,12 @@ export class WebpackRuntime {
   /*************************/
 
   public proxy: RuntimeProxy
-  public moduleAlias: ModuleAliasMap
-  public onModuleLoadedCallback: ((module: Module) => void) | null
+  public moduleAlias: ModuleAliasMap = {}
+  public onModuleLoadedCallback: ((module: Module) => void) | null = null
 
   private readonly config: WebpackRuntimeConfig
-  private readonly moduleStack: Module[]
-  private firstModule: Module | null
+  private readonly moduleStack: Module[] = []
+  private firstModule: Module | null = null
 
   /**
    * Module loader constructor
@@ -347,9 +346,6 @@ export class WebpackRuntime {
 
     this.publicPath = publicPath
     this.entryModuleId = entryModuleId
-    this.moduleCache = {}
-    this.moduleFactories = {}
-    this.ensureChunkHandlers = {}
     this.scriptNonce = scriptNonce
     this.global = (function (this: any) {
       if (typeof globalThis === 'object') return globalThis
@@ -359,26 +355,16 @@ export class WebpackRuntime {
         if (typeof window === 'object') return window
       }
     })()
-    this.amdOptions = {}
-
-    this.inProgress = {}
-    this.policy = null
-    this.deferred = []
     this.installedChunks = fromEntries(installedChunkList.map(id => [id, 0]))
 
     this.proxy = this.createProxy()
-    this.moduleAlias = {}
-    this.onModuleLoadedCallback = null
+    this.config = config
 
     const ensureChunkHandlers = this.ensureChunkHandlers
     const onChunksLoaded = <RuntimeProxy[RuntimeField.onChunksLoaded]><unknown>this.onChunksLoaded
 
     ensureChunkHandlers[RuntimeField.runtimeId] = this.runtimeEnsureChunkHandler.bind(this)
     onChunksLoaded[RuntimeField.runtimeId] = this.runtimeIsChunkLoaded.bind(this)
-
-    this.config = config
-    this.moduleStack = []
-    this.firstModule = null
 
     for (const key in aliasMap) {
       let moduleId: ModuleID = parseInt(key)
@@ -605,7 +591,7 @@ export class WebpackRuntime {
 
     // Create Trusted Type policy if Trusted Types are available and the policy doesn't exist yet.
     if (this.policy == null) {
-      if (typeof trustedTypes !== 'undefined' && trustedTypes.createPolicy) {
+      if (trustedTypes?.createPolicy) {
         for (const policyName of trustedTypePolicies) {
           try {
             debug('create trusted type policy:', policyName)
@@ -918,7 +904,7 @@ export class WebpackRuntime {
     if (module == null) return
 
     // Set first module
-    if (this.firstModule == null) this.firstModule = module
+    this.firstModule ??= module
   }
 
   /**
@@ -1020,8 +1006,8 @@ export class WebpackRuntime {
 
 export const __webpack_runtime_list__: WebpackRuntime[] = []
 
-const INTERRUPT_ID = `__wprt_inid_${(((floor(random() * 0x10000) << 16) | floor(random() * 0x10000)) ^ Date.now()) >>> 0}__`
-const BYPASS_ID = `__wprt_bpid_${(((floor(random() * 0x10000) << 16) | floor(random() * 0x10000)) ^ Date.now()) >>> 0}__`
+const RuntimeKnownChunkGlobalSymbol = Symbol()
+const RuntimeDisableInterruptSymbol = Symbol()
 
 /**
  * Remove our own webpack chunk loading global
@@ -1035,8 +1021,8 @@ export const hideOwnWebpackRuntimeFromGlobal = (): void => {
 }
 
 /**
- * Interrupt webpack runtime loading by filter function
- * @param {Function} filter
+ * Interrupt/Callback on webpack runtime load
+ * @param {Function} filter Return true to interrupt runtime from loading
  */
 export const interruptWebpackRuntime = (filter: (chunkLoadingGlobal: string) => boolean): void => {
   try {
@@ -1046,20 +1032,21 @@ export const interruptWebpackRuntime = (filter: (chunkLoadingGlobal: string) => 
         return typeof value === 'function' ? proxyBind(value, target) : value
       },
       set(target, prop, value) {
-        if (typeof prop === 'string' && Array.isArray(value) && !value.hasOwnProperty(INTERRUPT_ID) && prop.startsWith('webpackChunk')) {
+        if (typeof prop === 'string' && Array.isArray(value) && !value.hasOwnProperty(RuntimeKnownChunkGlobalSymbol) && prop.startsWith('webpackChunk')) {
           let push = value.push
           defineProperties(value, {
-            [INTERRUPT_ID]: { value: true },
+            [RuntimeKnownChunkGlobalSymbol]: { value: true },
             forEach: {
               value: new Hook(value.forEach).install(() => {
-                if (value.hasOwnProperty(BYPASS_ID)) return HookResult.EXECUTION_PASSTHROUGH
+                if (value.hasOwnProperty(RuntimeDisableInterruptSymbol)) return HookResult.EXECUTION_PASSTHROUGH
+
                 if (filter(prop)) {
-                  defineProperty(value, BYPASS_ID, { configurable: true, value: true })
-                  return HookResult.EXECUTION_PASSTHROUGH
+                  debug(`interrupted webpack runtime for ${String(prop)}`)
+                  return HookResult.EXECUTION_CONTINUE
                 }
 
-                debug(`interrupted default webpack runtime for ${String(prop)}`)
-                return HookResult.EXECUTION_CONTINUE
+                defineProperty(value, RuntimeDisableInterruptSymbol, { configurable: true, value: true })
+                return HookResult.EXECUTION_PASSTHROUGH
               }).call
             },
             push: {
@@ -1067,10 +1054,10 @@ export const interruptWebpackRuntime = (filter: (chunkLoadingGlobal: string) => 
                 return push
               },
               set(fn) {
-                if (!value.hasOwnProperty(BYPASS_ID)) return
-
-                push = fn
-                delete value[BYPASS_ID as keyof typeof value]
+                if (value.hasOwnProperty(RuntimeDisableInterruptSymbol)) {
+                  push = fn
+                  delete (value as unknown as Record<symbol, boolean>)[RuntimeDisableInterruptSymbol]
+                }
               }
             }
           })
@@ -1119,7 +1106,7 @@ export const createWebpackRuntime = (entryModuleId: string | number, runtimeConf
   try {
     const chunkLoadingGlobal: LoadingChunkData[] = (<any>self)[entryModuleId] = (<any>self)[entryModuleId] ?? []
 
-    defineProperty(chunkLoadingGlobal, BYPASS_ID, { configurable: true, value: true })
+    defineProperty(chunkLoadingGlobal, RuntimeDisableInterruptSymbol, { configurable: true, value: true })
     chunkLoadingGlobal.forEach(__webpack_runtime__.webpackJsonpCallback.bind(__webpack_runtime__, 0))
     chunkLoadingGlobal.push = __webpack_runtime__.webpackJsonpCallback.bind(__webpack_runtime__, Array.prototype.push.bind(chunkLoadingGlobal))
   } catch (e) {
@@ -1135,11 +1122,11 @@ export const createWebpackRuntime = (entryModuleId: string | number, runtimeConf
  * @returns {object}
  */
 export const createWebpackRuntimeFromScript = (script: string): object => {
-  const entryModuleId = script.match(/(?<=self\.)webpackChunk.*?(?==)/)?.[0]
+  const entryModuleId = /(?<=self\.)webpackChunk.*?(?==)/.exec(script)?.[0]
   if (entryModuleId == null) throw new Error('failed to obtain entry module id')
 
   const matchStr = <TDef = string>(regexp: RegExp, index: number = 0, defaultValue?: TDef): string | TDef => {
-    return script.match(regexp)?.[index] ?? defaultValue ?? ''
+    return regexp.exec(script)?.[index] ?? defaultValue ?? ''
   }
 
   const matchMap = (regexp: RegExp, transform?: (id: number, value: string) => string): { [id: number]: string } => {
