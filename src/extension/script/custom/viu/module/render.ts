@@ -72,7 +72,7 @@ export function updateCanvasStyle(): void {
   const { style, parentElement } = canvas
 
   const isCorrectContainer = parentElement === (document.fullscreenElement ?? container)
-  if (!isCorrectContainer) parentElement?.removeChild(canvas)
+  if (!isCorrectContainer) canvas.remove()
 
   if (document.fullscreenElement != null) {
     style.display = playerIsPlaying() ? 'none' : 'block'

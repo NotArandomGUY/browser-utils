@@ -54,7 +54,7 @@ export default class ViuWebpackModule extends Feature {
       logger.info('initialize webpack runtime with loader:', webpackUrl)
 
       webpackChunk.src = ''
-      webpackChunk.parentElement?.removeChild(webpackChunk)
+      webpackChunk.remove()
 
       fetch(webpackUrl, { method: 'GET' }).then(async (rsp) => {
         createWebpackRuntimeFromScript(await rsp.text())

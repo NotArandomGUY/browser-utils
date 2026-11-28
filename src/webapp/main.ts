@@ -174,9 +174,7 @@ import QrScanner from 'qr-scanner'
         qrVideo.style.display = 'none'
         streamVideo.style.display = 'block'
 
-        document.querySelectorAll('.scan-region-highlight').forEach(elem => {
-          elem.parentElement?.removeChild(elem)
-        })
+        document.querySelectorAll('.scan-region-highlight').forEach(elem => elem.remove())
 
         if (abortLoop != null) window.clearInterval(abortLoop)
 

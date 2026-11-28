@@ -562,12 +562,12 @@ export class WebpackRuntime {
     let timeout: number | null = null
 
     const onScriptComplete = (prev: ((evt: Event) => void) | null | undefined, evt: Event | object | string): void => {
+      if (timeout != null) self.clearTimeout(timeout)
       // avoid mem leaks in IE.
       script.onerror = script.onload = null
-      if (timeout != null) self.clearTimeout(timeout)
+      script.remove()
       const doneFns = inProgress[url]
       delete inProgress[url]
-      script.parentNode?.removeChild(script)
       doneFns?.forEach((fn: (arg0: any) => any) => fn(evt))
       if (prev) return prev(<Event>evt)
     }
